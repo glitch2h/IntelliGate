@@ -107,6 +107,8 @@ Route::prefix('ots')->name('ots.')->group(function () {
             ]);
         })->name('slots-status');
 
+        Route::get('/guest-entry-event', [OtsParkingController::class, 'processGuestEntryEvent'])
+            ->name('guest-entry-event');
         Route::get('/rfid-event', [OtsParkingController::class, 'rfidEvent'])
              ->name('rfid-event');
 

@@ -291,4 +291,123 @@ class OtsParkingController extends Controller
         }
 
         return response()->json($result);
-    }}
+    }
+
+    /**
+     * Memproses event tombol fisik Guest Entry dan membuat satu tiket.
+     */
+    public function processGuestEntryEvent()
+    {
+        $result = DB::transaction(function () {
+            $event = DeviceEvent::where('event_type', 'GUEST_ENTRY')
+                ->where('processing_status', 'RECEIVED')
+                ->whereNull('consumed_at')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $event) {
+                return [
+                    'success' => true,
+                    'event' => null,
+                ];
+            }
+
+            $device = Device::find($event->device_id);
+
+            if (
+                ! $device ||
+                ! $device->last_seen_at ||
+                $device->last_seen_at->lt(now()->subMinutes(2))
+            ) {
+                $event->update([
+                    'processing_status' => 'FAILED',
+                    'error_message' => 'Perangkat ESP32 tidak aktif.',
+                    'consumed_at' => now(),
+                ]);
+
+                return [
+                    'success' => false,
+                    'message' => 'Perangkat ESP32 tidak aktif.',
+                ];
+            }
+
+            $slot = ParkingSlot::where('status', 'AVAILABLE')
+                ->where('sensor_occupied', false)
+                ->orderBy('slot_code')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $slot) {
+                $event->update([
+                    'processing_status' => 'FAILED',
+                    'error_message' => 'Semua slot parkir sedang penuh.',
+                    'consumed_at' => now(),
+                ]);
+
+                return [
+                    'success' => false,
+                    'message' => 'Semua slot parkir sedang penuh.',
+                ];
+            }
+
+            $session = ParkingSession::create([
+                'parking_slot_id' => $slot->id,
+                'parking_member_id' => null,
+                'rfid_card_id' => null,
+                'session_code' => 'GST-' . strtoupper(bin2hex(random_bytes(6))),
+                'visitor_type' => 'GUEST',
+                'status' => 'PENDING_ENTRY',
+                'entry_at' => null,
+            ]);
+
+            $slot->update([
+                'status' => 'RESERVED',
+                'reserved_at' => now(),
+            ]);
+
+            $ticket = GuestTicket::create([
+                'parking_session_id' => $session->id,
+                'token' => bin2hex(random_bytes(32)),
+                'expires_at' => now()->addHours(24),
+            ]);
+
+            DeviceCommand::create([
+                'device_id' => $device->id,
+                'command_type' => 'OPEN_ENTRY_GATE',
+                'payload' => [
+                    'session_code' => $session->session_code,
+                    'slot_code' => $slot->slot_code,
+                    'visitor_type' => 'GUEST',
+                ],
+                'status' => 'PENDING',
+                'expires_at' => now()->addMinutes(5),
+            ]);
+
+            $event->update([
+                'processing_status' => 'PROCESSED',
+                'consumed_at' => now(),
+                'error_message' => null,
+            ]);
+
+            return [
+                'success' => true,
+                'event' => [
+                    'id' => $event->id,
+                    'slot_code' => $slot->slot_code,
+                    'session_code' => $session->session_code,
+                    'ticket_url' => route('guest-ticket.show', [
+                        'token' => $ticket->token,
+                    ]),
+                    'device_recent' => true,
+                ],
+            ];
+        });
+
+        if (! ($result['success'] ?? false)) {
+            return response()->json($result, 409);
+        }
+
+        return response()->json($result);
+    }
+}

@@ -13,6 +13,46 @@ use Illuminate\Support\Facades\DB;
 class DeviceController extends Controller
 {
     /**
+     * Menerima tekanan tombol fisik Guest Entry dari ESP32.
+     */
+    public function guestEntry(Request $request)
+    {
+        $device = $request->attributes->get('authenticated_device');
+
+        $duplicate = DeviceEvent::where('device_id', $device->id)
+            ->where('event_type', 'GUEST_ENTRY')
+            ->where('occurred_at', '>=', now()->subSeconds(3))
+            ->latest('id')
+            ->first();
+
+        if ($duplicate) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Guest Entry event already received.',
+                'event_id' => $duplicate->id,
+                'duplicate' => true,
+            ]);
+        }
+
+        $event = DeviceEvent::create([
+            'device_id' => $device->id,
+            'event_type' => 'GUEST_ENTRY',
+            'payload' => [
+                'source' => 'PHYSICAL_BUTTON',
+            ],
+            'processing_status' => 'RECEIVED',
+            'occurred_at' => now(),
+            'consumed_at' => null,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Guest Entry event received.',
+            'event_id' => $event->id,
+            'duplicate' => false,
+        ], 201);
+    }
+    /**
      * Menerima heartbeat dari ESP32.
      */
     public function heartbeat(Request $request)

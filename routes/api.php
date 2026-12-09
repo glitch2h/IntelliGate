@@ -13,6 +13,7 @@ Route::get('/test', function () {
 Route::middleware('device.auth')->group(function () {
     Route::post('/device/sensor-update', [DeviceController::class, 'sensorUpdate']);
     Route::post('/device/heartbeat', [DeviceController::class, 'heartbeat']);
+    Route::post('/device/guest-entry', [DeviceController::class, 'guestEntry']);
     Route::post('/device/rfid-scan', [DeviceController::class, 'rfidScan']);
     Route::get('/device/commands', [DeviceController::class, 'nextCommand']);
     Route::post('/device/commands/{commandId}/ack', [DeviceController::class, 'acknowledgeCommand']);

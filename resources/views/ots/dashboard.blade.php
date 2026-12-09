@@ -1066,7 +1066,7 @@
     class="app"
     id="parkingApp"
     data-rfid-url="{{ route('ots.rfid-event') }}"
-    data-select-url="{{ route('ots.select-slot') }}" data-guest-url="{{ route('ots.guest-ticket.create') }}"
+    data-select-url="{{ route('ots.select-slot') }}" data-guest-url="{{ route('ots.guest-ticket.create') }}" data-guest-event-url="{{ route('ots.guest-entry-event') }}"
 >
     <header class="header">
         <div class="brand">
@@ -1713,6 +1713,54 @@
             guestButton.textContent = 'Ambil Tiket Parkir';
         }
     });
+
+    // OTOMATIS MENDETEKSI TOMBOL FISIK GUEST ENTRY
+    const guestEventUrl = app.dataset.guestEventUrl;
+    let guestEventPolling = false;
+
+    async function pollGuestEntryEvent() {
+        if (guestEventPolling) return;
+
+        guestEventPolling = true;
+
+        try {
+            const response = await fetch(guestEventUrl, {
+                method: 'GET',
+                headers: {
+                    'Accept': 'application/json'
+                },
+                credentials: 'same-origin',
+                cache: 'no-store'
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                if (data.message) showGuestMessage(data.message);
+                return;
+            }
+
+            if (!data.event) return;
+
+            showGuestModal({
+                slotCode: data.event.slot_code,
+                sessionCode: data.event.session_code,
+                ticketUrl: data.event.ticket_url,
+                deviceRecent: data.event.device_recent === true
+            });
+
+            guestMessage.classList.remove('active');
+            pollSlotStatus();
+
+        } catch (error) {
+            console.error('Guest Entry event polling error:', error);
+        } finally {
+            guestEventPolling = false;
+        }
+    }
+
+    pollGuestEntryEvent();
+    setInterval(pollGuestEntryEvent, 1500);
 </script>
 
 <!-- IntelliGate-GUEST-EXIT-SCANNER -->
